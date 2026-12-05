@@ -36,6 +36,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HeraldryCommandTest {
@@ -54,6 +55,10 @@ class HeraldryCommandTest {
     private FakeEnvironment environment;
     private HeraldryCommand command;
     private List<String> logged;
+    private Logger logger;
+    private ArmsImporter importer;
+    private MapRasteriser rasteriser;
+    private MapRebinder rebinder;
     private FakePlayer steve;
     private FakePlayer alex;
 
@@ -66,7 +71,7 @@ class HeraldryCommandTest {
         writePng(imports.resolve("lancaster.png"), Color.BLUE);
 
         logged = new ArrayList<>();
-        Logger logger = Logger.getAnonymousLogger();
+        logger = Logger.getAnonymousLogger();
         logger.setUseParentHandlers(false);
         logger.addHandler(new Handler() {
             @Override
@@ -85,10 +90,10 @@ class HeraldryCommandTest {
         logger.setLevel(Level.ALL);
 
         environment = new FakeEnvironment();
-        MapRasteriser rasteriser = new MapRasteriser(colour -> colour.getRed() > 0 ? RED_PIXEL : BLUE_PIXEL);
-        MapRebinder rebinder = new MapRebinder(store, rasteriser, environment::findMap);
-        command = new HeraldryCommand(new ArmsImporter(imports, store), store, rasteriser, maps, rebinder,
-                environment, logger);
+        rasteriser = new MapRasteriser(colour -> colour.getRed() > 0 ? RED_PIXEL : BLUE_PIXEL);
+        rebinder = new MapRebinder(store, rasteriser, environment::findMap);
+        importer = new ArmsImporter(imports, store);
+        command = new HeraldryCommand(importer, store, rasteriser, maps, rebinder, environment, logger);
         steve = new FakePlayer("Steve", "0f8fad5b-d9cb-469f-a165-70867728950e", ALL_PERMISSIONS);
         alex = new FakePlayer("Alex", "7c9e6679-7425-40de-944b-e07fc1f90ae7");
     }
@@ -274,6 +279,83 @@ class HeraldryCommandTest {
         assertEquals(1, logged.size());
         assertTrue(logged.get(0).contains("no longer exists"), logged.get(0));
         assertTrue(environment.shown.isEmpty());
+    }
+
+    @Test
+    void aSetThatCannotStoreTheArmsIsLoggedAndRedrawsNothing() throws IOException {
+        // A non-empty directory where Steve's arms belong cannot be replaced by the imported file.
+        Files.createDirectories(store.fileFor(owner(steve)).resolve("occupied"));
+        FakeView issued = new FakeView(5);
+        environment.views.put(issued.proxy, issued);
+        maps.record(5, owner(steve));
+
+        run(steve.proxy, "set", "york.png");
+
+        assertEquals("Could not set those arms; see the server log.", steve.last());
+        assertEquals(1, logged.size());
+        assertTrue(logged.get(0).contains("york.png"), logged.get(0));
+        assertTrue(logged.get(0).contains("Steve"), logged.get(0));
+        assertTrue(issued.renderers.isEmpty());
+        assertTrue(environment.shown.isEmpty());
+    }
+
+    @Test
+    void anIssuedMapThatCannotBeRecordedIsLoggedAndNotGiven() throws IOException {
+        store(steve, Color.RED);
+        // A non-empty directory where the issued maps file belongs cannot be replaced by it.
+        Path blocked = dataFolder.resolve("blocked-issued-maps.txt");
+        Files.createDirectories(blocked.resolve("occupied"));
+        IssuedMaps unwritable = IssuedMaps.load(blocked);
+        HeraldryCommand blockedCommand = new HeraldryCommand(importer, store, rasteriser, unwritable, rebinder,
+                environment, logger);
+
+        assertTrue(blockedCommand.onCommand(steve.proxy, null, "heraldry", new String[]{"issue"}));
+
+        assertEquals("Could not issue those arms; see the server log.", steve.last());
+        assertEquals(1, logged.size());
+        assertTrue(logged.get(0).contains("Steve"), logged.get(0));
+        assertTrue(environment.given.isEmpty());
+        assertTrue(unwritable.all().isEmpty());
+    }
+
+    @Test
+    void permissionIsCheckedBeforeTheArgumentsAndNamesTheSubcommand() {
+        run(alex.proxy, "set");
+        assertEquals("You do not have permission to use /heraldry set.", alex.last());
+
+        run(alex.proxy, "VIEW", "a", "b", "c");
+        assertEquals("You do not have permission to use /heraldry view.", alex.last());
+
+        run(alex.proxy, "issue", "a", "b");
+        assertEquals("You do not have permission to use /heraldry issue.", alex.last());
+    }
+
+    @Test
+    void laterArgumentsCompleteWhateverTheSubcommandsCase() {
+        environment.online(alex);
+
+        assertEquals(Arrays.asList("lancaster.png", "york.png"), complete(steve.proxy, "SET", ""));
+        assertEquals(Collections.singletonList("Alex"), complete(steve.proxy, "Set", "york.png", ""));
+        assertEquals(Collections.singletonList("Alex"), complete(steve.proxy, "Issue", ""));
+        assertEquals(Collections.singletonList("Alex"), complete(steve.proxy, "VIEW", "A"));
+    }
+
+    @Test
+    void everyConstructorArgumentIsRequired() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(null, store, rasteriser, maps, rebinder, environment, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, null, rasteriser, maps, rebinder, environment, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, store, null, maps, rebinder, environment, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, store, rasteriser, null, rebinder, environment, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, store, rasteriser, maps, null, environment, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, store, rasteriser, maps, rebinder, null, logger));
+        assertThrows(IllegalArgumentException.class,
+                () -> new HeraldryCommand(importer, store, rasteriser, maps, rebinder, environment, null));
     }
 
     @Test
