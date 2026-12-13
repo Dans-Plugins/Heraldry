@@ -53,6 +53,20 @@ class ArmsMapRendererTest {
     }
 
     @Test
+    void aViewIsNotRedrawnAfterAnotherViewIsDrawn() {
+        ArmsMapRenderer renderer = new ArmsMapRenderer(distinctPixels());
+        MapView first = view();
+        MapView second = view();
+        RecordingCanvas again = new RecordingCanvas();
+
+        renderer.render(first, new RecordingCanvas().proxy(), null);
+        renderer.render(second, new RecordingCanvas().proxy(), null);
+        renderer.render(first, again.proxy(), null);
+
+        assertEquals(0, again.writes);
+    }
+
+    @Test
     void laterChangesToTheCallersArrayAreNotDrawn() {
         byte[] pixels = distinctPixels();
         byte[] expected = pixels.clone();
@@ -74,6 +88,23 @@ class ArmsMapRendererTest {
     void wrongSizedPixelsAreRejected() {
         assertThrows(IllegalArgumentException.class, () -> new ArmsMapRenderer(new byte[MAP_SIZE]));
         assertThrows(IllegalArgumentException.class, () -> new ArmsMapRenderer(null));
+    }
+
+    @Test
+    void oversizedAndEmptyPixelsAreRejected() {
+        assertThrows(IllegalArgumentException.class, () -> new ArmsMapRenderer(new byte[MAP_SIZE * MAP_SIZE + 1]));
+        assertThrows(IllegalArgumentException.class, () -> new ArmsMapRenderer(new byte[0]));
+    }
+
+    @Test
+    void theRejectionNamesTheExpectedAndHeldSizes() {
+        IllegalArgumentException wrong = assertThrows(IllegalArgumentException.class,
+                () -> new ArmsMapRenderer(new byte[MAP_SIZE]));
+        assertEquals("pixels must hold 16384 palette indices, but held 128", wrong.getMessage());
+
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+                () -> new ArmsMapRenderer(null));
+        assertEquals("pixels must hold 16384 palette indices, but held null", missing.getMessage());
     }
 
     /** Each pixel holds a value derived from its position, so a transposed or shifted draw is caught. */

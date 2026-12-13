@@ -23,6 +23,7 @@ import static com.dansplugins.heraldry.MapRasteriser.MAP_SIZE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,13 +64,59 @@ class ArmsMapIssuerTest {
         ArmsStore store = store();
         store.save(PLAYER, filled(Color.RED));
         FakeFactory factory = new FakeFactory(1);
-        factory.terrain = true;
+        factory.ownRenderers = 1;
 
         new ArmsMapIssuer(store, RASTERISER, maps(), factory).issue(PLAYER);
 
         List<MapRenderer> renderers = factory.views.get(0).renderers;
         assertEquals(1, renderers.size());
         assertInstanceOf(ArmsMapRenderer.class, renderers.get(0));
+    }
+
+    @Test
+    void everyRendererTheNewMapStartsWithIsRemoved() throws IOException {
+        ArmsStore store = store();
+        store.save(PLAYER, filled(Color.RED));
+        FakeFactory factory = new FakeFactory(1);
+        factory.ownRenderers = 3;
+
+        new ArmsMapIssuer(store, RASTERISER, maps(), factory).issue(PLAYER);
+
+        assertEquals(11, factory.views.get(0).drawnCentrePixel());
+    }
+
+    @Test
+    void issuingTheSameOwnerTwiceGivesTwoMapsBothRecorded() throws IOException {
+        ArmsStore store = store();
+        store.save(PLAYER, filled(Color.RED));
+        IssuedMaps maps = maps();
+        FakeFactory factory = new FakeFactory(4, 5);
+        ArmsMapIssuer issuer = new ArmsMapIssuer(store, RASTERISER, maps, factory);
+
+        MapView first = issuer.issue(PLAYER).get();
+        MapView second = issuer.issue(PLAYER).get();
+
+        assertNotSame(first, second);
+        assertEquals(11, factory.views.get(0).drawnCentrePixel());
+        assertEquals(11, factory.views.get(1).drawnCentrePixel());
+        assertEquals(Optional.of(PLAYER), maps.ownerOf(4));
+        assertEquals(Optional.of(PLAYER), maps.ownerOf(5));
+        assertEquals(Optional.of(PLAYER), maps().ownerOf(5));
+    }
+
+    @Test
+    void eachIssueDrawsTheArmsStoredAtThatTime() throws IOException {
+        ArmsStore store = store();
+        store.save(PLAYER, filled(Color.RED));
+        FakeFactory factory = new FakeFactory(1, 2);
+        ArmsMapIssuer issuer = new ArmsMapIssuer(store, RASTERISER, maps(), factory);
+
+        issuer.issue(PLAYER);
+        store.save(PLAYER, filled(Color.BLUE));
+        issuer.issue(PLAYER);
+
+        assertEquals(11, factory.views.get(0).drawnCentrePixel());
+        assertEquals(22, factory.views.get(1).drawnCentrePixel());
     }
 
     @Test
@@ -130,6 +177,21 @@ class ArmsMapIssuerTest {
     }
 
     @Test
+    void aMapThatCannotBeRecordedStillDrawsTheArms() throws IOException {
+        ArmsStore store = store();
+        store.save(PLAYER, filled(Color.RED));
+        Path blocked = root.resolve("issued-maps.txt");
+        Files.createDirectories(blocked.resolve("occupied"));
+        IssuedMaps maps = IssuedMaps.load(blocked);
+        FakeFactory factory = new FakeFactory(1);
+        factory.ownRenderers = 1;
+
+        assertThrows(IOException.class, () -> new ArmsMapIssuer(store, RASTERISER, maps, factory).issue(PLAYER));
+
+        assertEquals(11, factory.views.get(0).drawnCentrePixel());
+    }
+
+    @Test
     void aFactoryThatCreatesNoMapIsReported() throws IOException {
         ArmsStore store = store();
         store.save(PLAYER, filled(Color.RED));
@@ -176,8 +238,8 @@ class ArmsMapIssuerTest {
     private static final class FakeFactory implements ArmsMapIssuer.MapFactory {
         final List<FakeView> views = new ArrayList<>();
         private final int[] ids;
-        /** Whether new views start with a renderer of their own, as the server's do. */
-        boolean terrain;
+        /** How many renderers of their own new views start with; the server's start with one. */
+        int ownRenderers;
 
         FakeFactory(int... ids) {
             this.ids = ids;
@@ -186,7 +248,7 @@ class ArmsMapIssuerTest {
         @Override
         public MapView create() {
             FakeView view = new FakeView(ids[views.size()]);
-            if (terrain) {
+            for (int i = 0; i < ownRenderers; i++) {
                 view.renderers.add(new MapRenderer() {
                     @Override
                     public void render(MapView map, MapCanvas canvas, Player player) {
