@@ -87,15 +87,29 @@ public final class MapRasteriser {
         int offsetX = (MAP_SIZE - scaledWidth) / 2;
         int offsetY = (MAP_SIZE - scaledHeight) / 2;
 
-        BufferedImage fitted = new BufferedImage(MAP_SIZE, MAP_SIZE, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = fitted.createGraphics();
+        // Bilinear scaling reads only the few source pixels nearest each result, so scaling a large
+        // image in one step skips most of it and loses thin lines. Halving first blends every pixel in.
+        BufferedImage source = image;
+        while (source.getWidth() >= 2 * scaledWidth && source.getHeight() >= 2 * scaledHeight) {
+            int halfWidth = source.getWidth() / 2;
+            int halfHeight = source.getHeight() / 2;
+            source = draw(source, halfWidth, halfHeight, 0, 0, halfWidth, halfHeight);
+        }
+        return draw(source, MAP_SIZE, MAP_SIZE, offsetX, offsetY, scaledWidth, scaledHeight);
+    }
+
+    /** Draws the image, scaled to {@code width} by {@code height}, at (x, y) on a new transparent canvas. */
+    private static BufferedImage draw(BufferedImage image, int canvasWidth, int canvasHeight,
+                                      int x, int y, int width, int height) {
+        BufferedImage canvas = new BufferedImage(canvasWidth, canvasHeight, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = canvas.createGraphics();
         try {
             graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-            graphics.drawImage(image, offsetX, offsetY, scaledWidth, scaledHeight, null);
+            graphics.drawImage(image, x, y, width, height, null);
         } finally {
             graphics.dispose();
         }
-        return fitted;
+        return canvas;
     }
 }
