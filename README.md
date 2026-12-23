@@ -59,7 +59,7 @@ Each command acts on the sender unless a player is named. A named player must be
 
 An issued map is named `Arms of <player>`, and its lore reads `Arms of a player` followed by `Issued by Heraldry`. The name and lore are only a label: which player a map belongs to is recorded against the map's id, so renaming the map in an anvil does not change whose arms it shows.
 
-The arms are scaled to fit the 128×128 map with their proportions kept, centred, and padded with transparent pixels. Each pixel takes the nearest map colour, with no dithering, and pixels that are mostly transparent let the item frame show through.
+The arms are scaled to fit the 128×128 map with their proportions kept, centred, and padded with transparent pixels. An image larger than the map is averaged down, so a line thinner than one map pixel blends into the colours around it. Each pixel then takes the nearest map colour, with no dithering, and pixels that are mostly transparent let the item frame show through.
 
 When the server starts, and when `/heraldry set` changes a player's arms, a map that no longer exists, or whose owner has no readable arms, is left as it is and a warning naming it is written to the server log.
 

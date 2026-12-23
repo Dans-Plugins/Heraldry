@@ -1,9 +1,11 @@
 package com.dansplugins.heraldry;
 
+import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
+import java.io.EOFException;
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -108,6 +110,9 @@ public final class ArmsImporter {
                             + " pixels; arms can be at most " + MAX_DIMENSION + "x" + MAX_DIMENSION + ".");
                 }
                 return reader.read(0);
+            } catch (IIOException | EOFException e) {
+                // The file starts like an image but is damaged, for example by an interrupted upload.
+                throw new IllegalArgumentException(fileName + " is not a readable PNG.", e);
             } finally {
                 reader.dispose();
             }

@@ -71,6 +71,48 @@ class MapRasteriserTest {
     }
 
     @Test
+    void linesThinnerThanAMapPixelStillAffectTheColour() {
+        // 1024 pixels scale to 128, so each map pixel covers 8 columns: 2 black, then 6 white.
+        BufferedImage image = filled(1024, 1024, Color.WHITE);
+        for (int y = 0; y < 1024; y++) {
+            for (int x = 0; x < 1024; x += 8) {
+                image.setRGB(x, y, Color.BLACK.getRGB());
+                image.setRGB(x + 1, y, Color.BLACK.getRGB());
+            }
+        }
+        List<Color> seen = new ArrayList<>();
+
+        new MapRasteriser(colour -> {
+            seen.add(colour);
+            return (byte) 42;
+        }).rasterise(image);
+
+        // Three quarters white is a grey of 191.
+        assertEquals(191, seen.get(at(64, 64)).getRed(), 4);
+    }
+
+    @Test
+    void scalingDownDoesNotMixInTheColourOfTransparentPixels() {
+        // Transparent pixels are stored as black; averaging must not darken the red beside them.
+        BufferedImage image = filled(1024, 1024, Color.RED);
+        for (int y = 0; y < 1024; y++) {
+            for (int x = 0; x < 1024; x += 8) {
+                image.setRGB(x, y, 0);
+                image.setRGB(x + 1, y, 0);
+            }
+        }
+        List<Color> seen = new ArrayList<>();
+
+        new MapRasteriser(colour -> {
+            seen.add(colour);
+            return (byte) 42;
+        }).rasterise(image);
+
+        assertEquals(MAP_SIZE * MAP_SIZE, seen.size());
+        assertEquals(255, seen.get(at(64, 64)).getRed(), 4);
+    }
+
+    @Test
     void tallImageKeepsItsAspectRatioAndIsCentred() {
         byte[] pixels = new MapRasteriser().rasterise(filled(256, 512, Color.RED));
 

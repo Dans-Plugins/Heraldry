@@ -79,6 +79,26 @@ class ArmsImporterTest {
     }
 
     @Test
+    void truncatedPngIsReportedAsUnreadableAndLeavesExistingArmsAlone() throws IOException {
+        Path imports = Files.createDirectories(dataFolder.resolve("import"));
+        Path file = imports.resolve("partial.png");
+        writePng(file, 64, 64);
+        byte[] whole = Files.readAllBytes(file);
+        ArmsStore store = new ArmsStore(dataFolder.resolve("arms"));
+        store.save(PLAYER, filled(Color.RED));
+        ArmsImporter importer = new ArmsImporter(imports, store);
+
+        // 20 bytes ends inside the header; 45 bytes keeps the header but loses the pixels.
+        for (int length : new int[] {20, 45}) {
+            Files.write(file, Arrays.copyOf(whole, length));
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> importer.importArms(PLAYER, "partial.png"), "first " + length + " bytes");
+            assertEquals("partial.png is not a readable PNG.", e.getMessage());
+        }
+        assertEquals(Color.RED.getRGB(), store.load(PLAYER).orElseThrow().getRGB(3, 3));
+    }
+
+    @Test
     void pathsOutsideTheImportDirectoryAreRejected() throws IOException {
         Path imports = Files.createDirectories(dataFolder.resolve("import"));
         writePng(dataFolder.resolve("outside.png"), Color.RED);
